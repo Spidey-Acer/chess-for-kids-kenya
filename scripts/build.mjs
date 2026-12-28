@@ -142,7 +142,7 @@ const site = { 'index.html': html, 'manifest.webmanifest': manifest,
   'icon-192.png': icon(192), 'icon-512.png': icon(512) }
 const worker = `const prefix = 'kenya-chess-' + self.registration.scope + '-';
 const name = prefix + '__VERSION__';
-const assets = ['./index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const assets = ['./', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(name);
@@ -162,7 +162,7 @@ self.addEventListener('fetch', event => {
   const root = new URL('./', self.registration.scope);
   const index = new URL('index.html', root);
   if (event.request.mode === 'navigate' && (url.pathname === root.pathname || url.pathname === index.pathname)) {
-    event.respondWith(caches.open(name).then(cache => cache.match(index)).then(hit => hit || fetch(event.request)));
+    event.respondWith(caches.open(name).then(cache => cache.match(root)).then(hit => hit || fetch(event.request)));
   } else if (assets.slice(1).some(path => new URL(path, root).href === url.href)) {
     event.respondWith(caches.open(name).then(cache => cache.match(event.request)).then(hit => hit || fetch(event.request)));
   }

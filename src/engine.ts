@@ -48,11 +48,23 @@ export function computerMove(game: Chess, level: Level, random = Math.random): M
     return free
   }
 
-  const freeQueen = moves.find(move => move.captured === 'q' && isFree(move))
-  if (freeQueen) return freeQueen
-  const free = moves.find(move => move.captured && isFree(move))
-  if (level === 'easy') return free ?? moves[Math.floor(random() * moves.length)]
+  if (level === 'easy') {
+    const freeQueen = moves.find(move => move.captured === 'q' && isFree(move))
+    if (freeQueen) return freeQueen
+    const free = moves.find(move => move.captured && isFree(move))
+    return free ?? moves[Math.floor(random() * moves.length)]
+  }
 
+  const rated = moves.map(move => {
+    applyMove(game, move)
+    const moved = value[move.promotion ?? move.piece]
+    const canBeTaken = (game.isAttacked(move.to, game.turn()) || move.isBigPawn()) &&
+      game.moves({ verbose: true }).some(reply => reply.captured && (reply.to === move.to || reply.isEnPassant()))
+    game.undo()
+    const gain = (move.captured ? value[move.captured] : 0) + moved - value[move.piece]
+    return { move, score: gain - (canBeTaken ? moved : 0) }
+  })
+  const ranked = rated.sort((a, b) => b.score - a.score).map(entry => entry.move)
   const deadline = performance.now() + 320
   const timeout = Symbol()
   let nodes = 0
@@ -65,7 +77,7 @@ export function computerMove(game: Chess, level: Level, random = Math.random): M
     if (depth === 0) {
       if (game.isStalemate()) return 0
       const staticScore = evaluate(game)
-      if (level !== 'hard') return staticScore
+      if (level === 'middle') return game.moves().some(san => san.endsWith('#')) ? mate - ply - 1 : staticScore
       if (!checked) {
         if (staticScore >= beta) return staticScore
         alpha = Math.max(alpha, staticScore)
@@ -89,8 +101,8 @@ export function computerMove(game: Chess, level: Level, random = Math.random): M
     return alpha
   }
 
-  let best = free ?? first
-  let preferred = moves
+  let best = ranked[0]
+  let preferred = ranked
   for (let depth = 1; depth <= (level === 'middle' ? 2 : 4); depth++) {
     let bestScore = -Infinity
     let candidate = best
@@ -111,11 +123,11 @@ export function computerMove(game: Chess, level: Level, random = Math.random): M
       }
     } catch (error) {
       if (error !== timeout) throw error
-      break
+      return candidate
     }
     best = candidate
     if (bestScore <= -mate + 12) break
-    preferred = [best, ...moves.filter(move => move !== best)]
+    preferred = [best, ...ranked.filter(move => move !== best)]
   }
   return best
 }

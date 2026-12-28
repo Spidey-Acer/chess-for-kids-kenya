@@ -77,6 +77,50 @@ test('Hard can find a forced mate on its second move', () => {
   for (const reply of replies) assert.ok(new Chess(reply.after).moves().some(san => san.endsWith('#')))
 })
 
+test('Middle and Hard keep the queen when the search clock has already run out', t => {
+  let calls = 0
+  t.mock.method(performance, 'now', () => calls++ === 0 ? 0 : 321)
+  for (const level of ['middle', 'hard']) {
+    calls = 0
+    const game = new Chess('7k/8/4p3/3p4/8/8/8/3Q3K w - - 0 1')
+    const move = computerMove(game, level)
+    assert.equal(move.captured, undefined, level)
+    assert.ok(!new Chess(move.after).moves({ verbose: true }).some(reply => reply.to === move.to), level)
+  }
+})
+
+test('Middle keeps an improvement from an interrupted depth', t => {
+  let calls = 0
+  t.mock.method(performance, 'now', () => calls++ < 3 ? 0 : 321)
+  const game = new Chess()
+  assert.equal(computerMove(game, 'middle').san, 'a4')
+  assert.deepEqual(game.history(), [])
+})
+
+test('Middle (also used for Hint) and Hard look past a free queen to avoid mate in one', t => {
+  t.mock.method(performance, 'now', () => 0)
+  const game = new Chess('8/8/8/8/Rq6/5kq1/8/7K w - - 0 1')
+  const easy = computerMove(game, 'easy')
+  assert.equal(easy.captured, 'q')
+  assert.ok(new Chess(easy.after).moves().includes('Qg2#'))
+  for (const level of ['middle', 'hard']) {
+    const move = computerMove(game, level)
+    assert.ok(new Chess(move.after).moves().every(san => !san.endsWith('#')), level)
+  }
+})
+
+test('Middle (also used for Hint) and Hard look past a free queen to avoid stalemate', t => {
+  t.mock.method(performance, 'now', () => 0)
+  const game = new Chess('5K1k/8/6q1/6Q1/8/8/P7/8 w - - 0 1')
+  const easy = computerMove(game, 'easy')
+  assert.equal(easy.captured, 'q')
+  assert.ok(new Chess(easy.after).isStalemate())
+  for (const level of ['middle', 'hard']) {
+    const move = computerMove(game, level)
+    assert.ok(!new Chess(move.after).isStalemate(), level)
+  }
+})
+
 test('a full game reaches a rule-defined end and repeated take back restores turns', () => {
   const game = new Chess()
   let state = 7891

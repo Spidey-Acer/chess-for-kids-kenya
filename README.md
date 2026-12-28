@@ -29,7 +29,7 @@ npm test
 
 To add a lesson task, put its starting position (FEN), goal and full answers into `src/positions.ts`, and its cue and hint in both languages into `src/strings.ts`. The tests refuse a task that cannot be solved, and a puzzle with more than one answer. `npm run puzzles` makes the 36 puzzles again from a fixed seed.
 
-Corrections to the Kiswahili are very welcome.
+Corrections to the Kiswahili are welcome.
 
 ## Where it comes from
 

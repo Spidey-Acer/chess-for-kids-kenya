@@ -23,6 +23,10 @@ const types = {
 async function localSite() {
   const server = createServer(async (request, response) => {
     const pathname = new URL(request.url, 'http://127.0.0.1').pathname
+    if (pathname === '/kenya/index.html') {
+      response.writeHead(302, { Location: './' }).end()
+      return
+    }
     const file = pathname === '/kenya/' ? 'index.html' : pathname.replace(/^\/kenya\//, '')
     if (!Object.hasOwn(types, file)) {
       response.writeHead(404).end()
@@ -254,7 +258,11 @@ test('Edge checks both builds for CSP, piece sizing, progression, touch, keyboar
         if (hosted) {
           await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
           await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
+          assert.equal(await page.evaluate(async url => Boolean(await caches.match(url)), url), true,
+            'The service worker caches the folder URL on a host that redirects index.html')
           await context.setOffline(true)
+          await page.goto(url + 'index.html')
+          assert.match(await status(page), /Tap the rook/)
         }
         await page.reload()
         assert.equal(await page.locator('#task-dots .filled').count(), 1)
@@ -379,4 +387,134 @@ test('Edge checks both builds for CSP, piece sizing, progression, touch, keyboar
       }
     })
   }
+})
+
+test('Edge regression checks by touch', { timeout: 60_000 }, async t => {
+  const browser = await chromium.launch({ channel: 'msedge', headless: true, timeout: 10_000,
+    args: ['--disable-background-networking', '--no-first-run'] })
+  t.after(() => browser.close())
+
+  async function phone(width, height, run) {
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, offline: true })
+    try {
+      context.setDefaultTimeout(3_000)
+      const page = await context.newPage()
+      await page.goto(standalone.href)
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
+      await run(page, context)
+    } finally {
+      await context.close()
+    }
+  }
+
+  await t.test('a shaky touch that ends on the starting square selects the piece', () => phone(360, 640, async (page, context) => {
+    const box = await square(page, 'a1').boundingBox()
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, x: point.x + 10 }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    assert.equal(await square(page, 'a1').getAttribute('aria-pressed'), 'true')
+    await square(page, 'a4').tap()
+    assert.match(await status(page), /You did it/)
+  }))
+
+  await t.test('Play resumes through Learn and Puzzles and takes a pending computer turn', () => phone(360, 640, async page => {
+    await page.evaluate(() => { Math.random = () => 0 })
+    await page.locator('[data-mode="play"]').tap()
+    await page.locator('#side').selectOption('b')
+    await square(page, 'a3').locator('.piece').waitFor()
+    await square(page, 'e7').tap()
+    await page.evaluate(() => {
+      document.querySelector('[data-square="e5"]').click()
+      document.querySelector('[data-mode="learn"]').click()
+    })
+    await page.locator('[data-mode="play"]').tap()
+    assert.equal(await page.locator('#side').inputValue(), 'b')
+    assert.equal(await square(page, 'e5').getAttribute('aria-label'), 'e5, Black pawn')
+    await page.getByText('Your turn.', { exact: true }).waitFor()
+    const resumed = await page.locator('#board').innerHTML()
+    await page.locator('[data-mode="puzzles"]').tap()
+    await page.locator('[data-mode="play"]').tap()
+    assert.equal(await page.locator('#board').innerHTML(), resumed)
+    await page.locator('#again').tap()
+    await square(page, 'a3').locator('.piece').waitFor()
+    assert.equal(await rookOn(page, 'e7'), 1)
+    assert.equal(await rookOn(page, 'e5'), 0)
+  }))
+
+  await t.test('touching the promotion border keeps it open and touching the backdrop cancels the move', () => phone(360, 640, async page => {
+    await page.locator('#lesson-row button').nth(5).tap()
+    for (const task of lessons[5].tasks.slice(0, 2)) {
+      const play = task.answers[0]
+      await move(page, play.slice(0, 2), play.slice(2, 4), true)
+      await page.locator('#next').tap()
+    }
+    const play = lessons[5].tasks[2].answers[0]
+    const from = play.slice(0, 2)
+    const to = play.slice(2, 4)
+    await move(page, from, to, true)
+    const dialog = page.locator('#promotion')
+    const box = await dialog.boundingBox()
+    await page.touchscreen.tap(box.x + 1, box.y + box.height / 2)
+    assert.equal(await dialog.isVisible(), true)
+    await page.touchscreen.tap(box.x - 5, box.y + box.height / 2)
+    assert.equal(await dialog.isVisible(), false)
+    assert.equal(await rookOn(page, from), 1)
+    assert.equal(await rookOn(page, to), 0)
+    await square(page, to).tap()
+    await dialog.getByRole('button', { name: 'Queen' }).tap()
+    await page.getByText('Lesson done.', { exact: true }).waitFor()
+  }))
+
+  for (const [width, height] of [[640, 360], [915, 412]]) {
+    await t.test(`board, message and controls fit in landscape at ${width} × ${height}`, () => phone(width, height, async (page, context) => {
+      for (const language of ['en', 'sw']) {
+        await page.locator(`[data-lang="${language}"]`).tap()
+        for (const [mode, state] of [['learn', 'first-task'], ['puzzles', 'puzzle'], ['play', 'game']]) {
+          await page.locator(`[data-mode="${mode}"]`).tap()
+          const board = await page.locator('.board-area').boundingBox()
+          const message = await page.locator('#message').boundingBox()
+          assert.ok(board.y >= 0 && board.y + board.height <= height, `${language} ${mode} board and lesson pictures`)
+          assert.ok(message.x >= board.x + board.width, `${language} ${mode} message beside the board`)
+          assert.deepEqual(await page.evaluate(() => [
+            document.documentElement.scrollWidth, document.documentElement.scrollHeight,
+          ]), [width, height], `${language} ${mode} viewport`)
+          for (const control of await page.locator('main :is(button, select):visible').all()) {
+            const { x, y, width: w, height: h } = await control.boundingBox()
+            assert.ok(x >= 0 && y >= 0 && x + w <= width && y + h <= height)
+          }
+          if (language === 'en') await screenshot(page, true, `${width}x${height}-${state}`)
+        }
+      }
+      await page.locator('[data-lang="en"]').tap()
+      await page.locator('[data-mode="learn"]').tap()
+      await drag(page, 'a1', 'a4', true, context)
+      assert.match(await status(page), /You did it/)
+      assert.equal(await page.evaluate(() => window.scrollY), 0)
+    }))
+  }
+
+  await t.test('Start again is red only when the game is over', () => phone(360, 640, async page => {
+    await page.locator('[data-mode="play"]').tap()
+    const again = page.locator('#again')
+    const color = () => again.evaluate(node => getComputedStyle(node).backgroundColor)
+    assert.equal(await color(), 'rgb(255, 255, 255)')
+    const opening = new Chess()
+    opening.move('f3')
+    const replies = ordered(opening.moves({ verbose: true }))
+    const e5 = replies.findIndex(reply => moveKey(reply) === 'e7e5')
+    await page.evaluate(random => { Math.random = () => random }, (e5 + 0.5) / replies.length)
+    await move(page, 'f2', 'f3', true)
+    await square(page, 'e5').locator('.piece').waitFor()
+    await move(page, 'g2', 'g4', true)
+    await page.getByText(/Checkmate!/).waitFor()
+    assert.equal(await color(), 'rgb(196, 18, 47)')
+    await screenshot(page, true, '360x640-finished-game')
+    await page.locator('[data-mode="learn"]').tap()
+    await page.locator('[data-mode="play"]').tap()
+    assert.equal(await color(), 'rgb(255, 255, 255)')
+    assert.match(await status(page), /Your turn/)
+    assert.equal(await rookOn(page, 'f2'), 1)
+  }))
 })

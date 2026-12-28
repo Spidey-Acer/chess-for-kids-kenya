@@ -70,9 +70,10 @@ export class Board {
       this.suppressClick = true
       window.setTimeout(() => { this.suppressClick = false }, 0)
       const to = this.squareOf(document.elementFromPoint(event.clientX, event.clientY))
-      if (to && to !== pointer.from) {
+      if (to) {
         this.focus(to, false)
-        this.drop(pointer.from, to)
+        if (to === pointer.from) this.activate(to)
+        else this.drop(pointer.from, to)
       }
     })
     element.addEventListener('pointerleave', () => {

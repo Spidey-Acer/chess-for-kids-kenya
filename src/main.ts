@@ -24,6 +24,7 @@ const levelSelect = element<HTMLSelectElement>('level')
 const nextButton = element<HTMLButtonElement>('next')
 const hintButton = element<HTMLButtonElement>('hint')
 const gameHint = element<HTMLButtonElement>('game-hint')
+const againButton = element<HTMLButtonElement>('again')
 const undoButton = element<HTMLButtonElement>('undo')
 const promotion = element<HTMLDialogElement>('promotion')
 const promoteOptions = element<HTMLFormElement>('promote-options')
@@ -137,7 +138,7 @@ function renderControls(): void {
   replaceOptions(levelSelect, ['easy', 'middle', 'hard'].map(key => [key, translate(key as Level)]), level)
   nextButton.textContent = translate('next')
   for (const button of [gameHint, hintButton]) button.textContent = translate('hint')
-  element('again').textContent = translate('again')
+  againButton.textContent = translate('again')
   undoButton.textContent = translate('undo')
   element('clear').textContent = translate('clear')
   promotion.setAttribute('aria-label', translate('promote'))
@@ -150,6 +151,7 @@ function render(): void {
   const learning = mode !== 'play'
   const active = learning ? practice.game : game
   const ready = learning ? !practice.done : !thinking && !game.isGameOver()
+  againButton.classList.toggle('primary', !learning && !thinking && !ready)
   const legal = ready && selected ? active.moves({ square: selected, verbose: true }).map(move => move.to) : []
   board.render({ game: active, selected, legal, hint, translate, language: progress.language,
     side: learning ? 'w' : side,
@@ -251,6 +253,23 @@ function moveBetween(from: Square, to: Square): void {
   commitMove(moves[0])
 }
 
+function containsPoint(element: HTMLElement, x: number, y: number): boolean {
+  const { left, right, top, bottom } = element.getBoundingClientRect()
+  return x >= left && x < right && y >= top && y < bottom
+}
+
+promotion.addEventListener('touchend', event => {
+  const { clientX, clientY } = event.changedTouches[0]
+  if (containsPoint(promoteOptions, clientX, clientY)) return
+  // A browser can retarget a tap in the padding to a nearby promotion button.
+  event.preventDefault()
+  if (!containsPoint(promotion, clientX, clientY)) promotion.close('')
+}, { passive: false })
+
+promotion.addEventListener('click', event => {
+  if (event.target === promotion && !containsPoint(promotion, event.clientX, event.clientY)) promotion.close('')
+})
+
 promotion.addEventListener('close', () => {
   const move = promotionMoves.find(candidate => candidate.promotion === promotion.returnValue)
   const restore = promotionFrom
@@ -336,14 +355,21 @@ function scheduleComputer(): void {
 }
 
 function startGame(): void {
+  openGame(true)
+}
+
+function openGame(restart = false): void {
   stopComputer()
+  if (restart || game.isGameOver()) {
+    game.reset()
+    mayHurry = false
+  }
   mode = 'play'
-  game.reset()
   selected = hint = undefined
-  offered = mayHurry = false
+  offered = false
   turnBegan = performance.now()
   frame.classList.remove('printing')
-  if (side === 'b') scheduleComputer()
+  if (game.turn() !== side) scheduleComputer()
   else gameStatus()
   renderControls()
   render()
@@ -358,7 +384,7 @@ for (const button of languageButtons) button.addEventListener('click', () => {
 for (const button of modeButtons) button.addEventListener('click', () => {
   const next = button.dataset.mode as Mode
   if (next === mode) return
-  if (next === 'play') startGame()
+  if (next === 'play') openGame()
   else openPractice(next)
 })
 positionSelect.addEventListener('change', () => {
@@ -369,7 +395,7 @@ nextButton.addEventListener('click', () => {
   if (!lastPractice(mode)) openPractice(mode, indices[mode] + 1)
   else if (mode === 'learn') openPractice('puzzles', 0)
   else {
-    startGame()
+    openGame()
     document.querySelector<HTMLButtonElement>('[data-mode="play"]')?.focus()
   }
 })
@@ -394,7 +420,7 @@ sideSelect.addEventListener('change', () => {
 levelSelect.addEventListener('change', () => {
   level = levelSelect.value as Level
 })
-element('again').addEventListener('click', startGame)
+againButton.addEventListener('click', startGame)
 undoButton.addEventListener('click', () => {
   if (mode !== 'play' || !undoTurn(game, side).length) return
   stopComputer()
