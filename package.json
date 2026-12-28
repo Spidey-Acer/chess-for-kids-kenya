@@ -1,0 +1,23 @@
+{
+  "name": "chess-for-kids-kenya",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A free chess trainer for children in Kenya. One page, works offline, English and Swahili.",
+  "license": "MIT",
+  "homepage": "https://www.peterkibet.co.ke/chess/",
+  "type": "module",
+  "dependencies": {
+    "chess.js": "1.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.58.2",
+    "typescript": "5.9.3"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "test": "node --test",
+    "puzzles": "node scripts/make-puzzles.mjs"
+  }
+}
