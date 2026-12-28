@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- policy -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17184B">
+  <title>Chess for Kids Kenya</title>
+  <meta name="description" content="A free chess trainer for children in Kenya: lessons, puzzles and games in English and Kiswahili. It works offline and needs no account.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Chess for Kids Kenya">
+  <meta property="og:description" content="Free chess lessons, puzzles and games in English and Kiswahili. Works offline, no account.">
+  <meta property="og:url" content="HOMEPAGE">
+  <meta property="og:image" content="HOMEPAGEicon-512.png">
+  <!-- icon -->
+  <style>/* styles */</style>
+</head>
+<body>
+  <header>
+    <h1 id="title">Chess for Kids Kenya</h1>
+    <div id="languages" class="languages" role="group">
+      <button type="button" data-lang="en" lang="en"></button>
+      <button type="button" data-lang="sw" lang="sw"></button>
+    </div>
+  </header>
+  <main>
+    <div class="board-area">
+      <div class="frame" id="frame">
+        <div id="board" role="group"></div>
+        <div class="print" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="lesson-row" id="lesson-row" role="group"></div>
+    </div>
+    <section class="controls">
+      <div class="jina" id="jina" role="status" aria-live="polite" aria-atomic="true">
+        <p id="message"></p>
+        <p id="saying" lang="sw" hidden></p>
+        <p id="meaning" hidden></p>
+        <div class="task-dots" id="task-dots" role="img"><i></i><i></i><i></i></div>
+      </div>
+      <nav class="modes">
+        <button type="button" data-mode="learn"></button>
+        <button type="button" data-mode="puzzles"></button>
+        <button type="button" data-mode="play"></button>
+      </nav>
+      <div class="practice-options" id="practice-options">
+        <select id="position" hidden></select>
+        <button id="next" type="button"></button>
+        <button id="hint" type="button"></button>
+      </div>
+      <div class="game-options" id="game-options" hidden>
+        <div class="setup">
+          <select id="side"></select>
+          <select id="level"></select>
+          <button id="again" type="button"></button>
+        </div>
+        <div class="game-actions">
+          <button id="undo" type="button"></button>
+          <button id="game-hint" type="button"></button>
+        </div>
+      </div>
+    </section>
+    <footer>
+      <button id="clear" type="button"></button>
+    </footer>
+  </main>
+  <dialog id="promotion">
+    <form method="dialog" id="promote-options"></form>
+  </dialog>
+  <!-- notices -->
+  <script>/* app */</script>
+</body>
+</html>
