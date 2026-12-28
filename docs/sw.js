@@ -1,5 +1,5 @@
 const prefix = 'kenya-chess-' + self.registration.scope + '-';
-const name = prefix + '679f15f4de5f1f9f';
+const name = prefix + '9eb84ebba1678306';
 const assets = ['./index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil((async () => {

@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 
 const root = new URL('../', import.meta.url)
-const read = file => readFileSync(new URL(file, root), 'utf8')
+// The same bytes on every machine, whatever line ends its copy has.
+const read = file => readFileSync(new URL(file, root), 'utf8').replaceAll('\r\n', '\n')
 const bytes = file => readFileSync(new URL(file, root))
 const put = (file, body) => writeFileSync(new URL(file, root), body)
 
