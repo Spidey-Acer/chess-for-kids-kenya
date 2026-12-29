@@ -9,6 +9,7 @@ import { chromium } from 'playwright-core'
 import { Chess } from 'chess.js'
 import { ordered } from '../src/engine.ts'
 import { moveKey, lessons } from '../src/positions.ts'
+import { en, sw } from '../src/strings.ts'
 import { puzzles } from '../src/puzzles.ts'
 
 const standalone = new URL('../docs/chess-for-kids-kenya.html', import.meta.url)
@@ -352,6 +353,7 @@ test('Edge checks both builds for CSP, piece sizing, progression, touch, keyboar
         await page.evaluate(random => { Math.random = () => random }, (e5 + 0.5) / replies.length)
         await move(page, 'f2', 'f3', touch)
         await page.waitForFunction(() => document.querySelector('[data-square="e5"] .piece'))
+        await page.evaluate(() => { Math.random = () => 0 })
         await move(page, 'g2', 'g4', touch)
         await page.waitForFunction(() => document.querySelector('#message').textContent.includes('Checkmate!'))
         assert.match(await status(page), /computer won/)
@@ -443,6 +445,26 @@ test('Edge regression checks by touch', { timeout: 60_000 }, async t => {
     assert.equal(await rookOn(page, 'e5'), 0)
   }))
 
+  await t.test('Play Hint marks the mating promotion in the dialog', () => phone(360, 640, async page => {
+    await page.evaluate(() => { Math.random = () => 0.99 })
+    await page.locator('[data-mode=play]').tap()
+    // Easy replies b5, b4, Bb7, Qc8. Now bxc8=Q mates.
+    for (const [from, to] of [['a2','a4'], ['a4','a5'], ['a5','a6'], ['a6','b7']]) {
+      await move(page, from, to, true)
+      await page.getByText('Your turn.', { exact: true }).waitFor()
+    }
+    await page.locator('#game-hint').tap()
+    await page.locator('[data-square=c8].hint-square').waitFor()
+    await move(page, 'b7', 'c8', true)
+    const choice = page.locator('#promotion button.offered')
+    assert.equal(await choice.count(), 1)
+    assert.equal(await choice.getAttribute('aria-label'), 'Queen')
+    assert.equal(await choice.textContent(), 'Queen')
+    assert.equal(await choice.getAttribute('aria-description'), 'Hint')
+    await choice.tap()
+    await page.getByText(/You won/).waitFor()
+  }))
+
   await t.test('touching the promotion border keeps it open and touching the backdrop cancels the move', () => phone(360, 640, async page => {
     await page.locator('#lesson-row button').nth(5).tap()
     for (const task of lessons[5].tasks.slice(0, 2)) {
@@ -507,6 +529,7 @@ test('Edge regression checks by touch', { timeout: 60_000 }, async t => {
     await page.evaluate(random => { Math.random = () => random }, (e5 + 0.5) / replies.length)
     await move(page, 'f2', 'f3', true)
     await square(page, 'e5').locator('.piece').waitFor()
+    await page.evaluate(() => { Math.random = () => 0 })
     await move(page, 'g2', 'g4', true)
     await page.getByText(/Checkmate!/).waitFor()
     assert.equal(await color(), 'rgb(196, 18, 47)')
@@ -517,4 +540,184 @@ test('Edge regression checks by touch', { timeout: 60_000 }, async t => {
     assert.match(await status(page), /Your turn/)
     assert.equal(await rookOn(page, 'f2'), 1)
   }))
+})
+
+test('small landscape, clearing games and responsive search', { timeout: 90_000 }, async t => {
+  const browser = await chromium.launch({ channel: 'msedge', headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 480, height: 270 }, hasTouch: true, isMobile: true, offline: true })
+  page.setDefaultTimeout(4000)
+  await page.goto(standalone.href)
+  await page.evaluate(() => document.fonts.ready)
+  // Only the 64 board cells scale below 44 px. Count hidden controls
+  // when their mode or dialog makes them visible.
+  async function checkControls() {
+    const bad = await page.evaluate(() => [...document.querySelectorAll('button, select')]
+      .filter(el => el.getClientRects().length && !el.matches('#board .square'))
+      .filter(el => {
+        const r = el.getBoundingClientRect()
+        return r.width < 44 || r.height < 44 || r.left < 0 || r.top < 0 ||
+          r.right > innerWidth || r.bottom > innerHeight
+      }).map(el => el.id || el.outerHTML.slice(0, 60)))
+    assert.deepEqual(bad, [])
+  }
+  await t.test('Kiswahili shows the proverb once without the English gloss', async () => {
+    await page.locator('#hint').tap()
+    for (const lang of ['sw', 'en']) {
+      await page.locator('[data-lang=' + lang + ']').tap()
+      assert.equal(await page.locator('#saying').innerText(), 'Kuuliza si ujinga.')
+      assert.equal(await page.locator('#meaning').isVisible(), lang === 'en')
+      if (lang === 'en') assert.equal(await page.locator('#meaning').innerText(), en.ask)
+    }
+  })
+  await t.test('Swahili prompts, repeat feedback and buttons fit both small screens', async () => {
+    await page.locator('[data-lang=sw]').tap()
+    for (const [width, height] of [[360, 640], [480, 270]]) {
+      const checkFit = width === 360 ? () => assertPhoneFits(page) : checkControls
+      await page.setViewportSize({ width, height })
+      await page.locator('[data-mode=learn]').tap()
+      await page.locator('#lesson-row button').nth(5).tap()
+      await page.locator('#next').tap()
+      await page.locator('#next').tap()
+      assert.equal(await status(page), sw.pawnPromote)
+      await checkFit()
+      await page.locator('#lesson-row button').last().tap()
+      await page.locator('#next').tap()
+      await move(page, 'g6', 'f5', true)
+      assert.equal(await status(page), sw.stalemate)
+      await checkFit()
+      await square(page, 'f5').tap()
+      assert.match(await status(page), /^Sare \(stalemate\).*check.*Nionyeshe/)
+      await checkFit()
+      await page.locator('[data-mode=puzzles]').tap()
+      await page.locator('#position').selectOption('23')
+      await move(page, 'b6', 'b7', true)
+      assert.equal(await status(page), sw.checkFirst)
+      await checkFit()
+      for (const id of ['clear', 'next', 'hint']) {
+        assert.ok(await page.locator('#' + id).evaluate(el => el.scrollWidth <= el.clientWidth), id)
+      }
+      await page.locator('[data-lang=en]').tap()
+      assert.equal(await status(page), en.checkFirst)
+      await page.locator('[data-lang=sw]').tap()
+    }
+  })
+  await t.test('small landscape keeps the scaled board and 44 px controls beside it', async () => {
+    for (const [width,height] of [[480, 270], [533, 320], [568, 320], [599, 400], [600, 270], [600, 400]]) {
+      await page.setViewportSize({ width, height })
+      for (const lang of ['en','sw']) {
+        await page.locator('[data-lang=' + lang + ']').tap()
+        for (const mode of ['learn','puzzles','play']) {
+          await page.locator('[data-mode=' + mode + ']').tap()
+          const board = await page.locator('#board').boundingBox()
+          const msg = await page.locator('#message').boundingBox()
+          assert.ok(msg.x >= board.x + board.width && board.y + board.height <= height)
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+          const squares = await page.locator('#board .square').evaluateAll(cells =>
+            cells.map(cell => {
+              const r = cell.getBoundingClientRect()
+              return [r.width, r.height]
+            }))
+          assert.equal(squares.length, 64)
+          const size = width === 480 ? 25 : board.width / 8
+          for (const cell of squares) assert.deepEqual(cell, [size, size], [width, lang, mode].join(' '))
+          await checkControls()
+        }
+      }
+    }
+  })
+  await t.test('all lesson and puzzle hints with the proverb keep Next on screen', async () => {
+    await page.setViewportSize({ width: 480, height: 270 })
+    for (const [lang, words] of [['en', en], ['sw', sw]]) {
+      await page.locator('[data-lang=' + lang + ']').tap()
+      for (const mode of ['learn', 'puzzles']) {
+        await page.locator('[data-mode=' + mode + ']').tap()
+        if (mode === 'learn') await page.locator('#lesson-row button').first().tap()
+        else await page.locator('#position').selectOption('0')
+        const positions = mode === 'learn' ? lessons.flatMap(l => l.tasks) : puzzles
+        for (const [i, position] of positions.entries()) {
+          const [message, width] = await page.evaluate(advance => {
+            if (advance) document.querySelector('#next').click()
+            document.querySelector('#hint').click()
+            return [document.querySelector('#message').textContent, document.documentElement.scrollWidth]
+          }, i > 0)
+          assert.equal(message, words[position.hint])
+          assert.equal(width, 480)
+          await checkControls()
+        }
+      }
+    }
+  })
+  await t.test('the four promotion controls also reach 44 px at 480 × 270', async () => {
+    await page.setViewportSize({ width: 480, height: 270 })
+    await page.locator('[data-mode=learn]').tap()
+    await page.locator('#lesson-row button').nth(5).tap()
+    for (const task of lessons[5].tasks) {
+      const play = task.answers[0]
+      if (play.length === 5) await page.locator('#hint').tap()
+      await move(page, play.slice(0, 2), play.slice(2, 4), true)
+      if (play.length === 4) await page.locator('#next').tap()
+    }
+    assert.equal(await page.locator('#promotion button:visible').count(), 4)
+    await checkControls()
+    const marked = await page.locator('#promotion button.offered').evaluateAll(buttons => buttons.map(b => b.value))
+    await page.locator('#promotion button[value=q]').tap()
+    assert.deepEqual(marked, [lessons[5].tasks[2].answers[0][4]])
+  })
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.locator('[data-lang=en]').tap()
+  await page.locator('[data-mode=play]').tap()
+  await t.test('clear forgets a suspended game only after confirmation', async () => {
+    await move(page, 'e2', 'e4', true)
+    await page.getByText('Your turn.', { exact: true }).waitFor()
+    const questions = []
+    page.once('dialog', d => { questions.push(d.message()); return d.dismiss() })
+    await page.locator('#clear').tap()
+    assert.equal(await rookOn(page, 'e4'), 1)
+    await page.locator('[data-mode=learn]').tap()
+    await page.locator('[data-lang=sw]').tap()
+    page.once('dialog', d => { questions.push(d.message()); return d.accept() })
+    await page.locator('#clear').tap()
+    await page.locator('[data-mode=play]').tap()
+    assert.equal(await rookOn(page, 'e2'), 1)
+    assert.equal(await page.locator('#undo').getAttribute('aria-disabled'), 'true')
+    assert.match(questions[0], /game/)
+    assert.match(questions[1], /mchezo/)
+  })
+  await t.test('hard reply yields to input under sixfold CPU throttling', async () => {
+    await page.locator('#again').tap()
+    await page.locator('#level').selectOption('hard')
+    const session = await page.context().newCDPSession(page)
+    await session.send('Emulation.setCPUThrottlingRate', { rate: 6 })
+    const gaps = await page.evaluate(async () => {
+      document.querySelector('[data-square=e2]').click()
+      document.querySelector('[data-square=e4]').click()
+      const gaps = []
+      let last = performance.now()
+      while (document.querySelector('#message').textContent.includes('thinking')) {
+        await new Promise(resolve => setTimeout(resolve, 10))
+        gaps.push(performance.now() - last)
+        last = performance.now()
+      }
+      return gaps
+    })
+    assert.ok(gaps.length > 1 && Math.max(...gaps) < 150, JSON.stringify(gaps))
+    assert.ok(gaps.reduce((a, b) => a + b) < 700)
+    await session.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+    await page.locator('#again').tap()
+    // Schedule a take-back just after the 170 ms animation delay.
+    const interrupted = await page.evaluate(async () => {
+      document.querySelector('[data-square=e2]').click()
+      document.querySelector('[data-square=e4]').click()
+      await new Promise(resolve => setTimeout(resolve, 185))
+      const pending = document.querySelector('#message').textContent.includes('thinking')
+      document.querySelector('#undo').click()
+      return pending
+    })
+    assert.ok(interrupted)
+    await page.waitForTimeout(350)
+    assert.equal(await rookOn(page, 'e2'), 1)
+    assert.equal(await page.locator('#undo').getAttribute('aria-disabled'), 'true')
+    assert.equal(await page.locator('.occupied').count(), 32)
+  })
 })

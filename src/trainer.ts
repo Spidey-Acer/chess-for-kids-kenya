@@ -72,8 +72,11 @@ export class Practice {
     applyMove(this.game, move)
     const goal = { ...this.position, from: this.from, targets: this.stars.length ? this.stars : undefined }
     if (!meetsGoal(goal, this.game, move)) {
+      const stalemate = this.game.isStalemate()
+      const check = this.game.isCheck()
       this.game.undo()
       this.wrong++
+      if (stalemate) return 'stalemate'
       if (this.from && this.from !== move.from) return 'wrongPiece'
       switch (goal.goal) {
         case 'stars': return 'missStar'
@@ -81,7 +84,7 @@ export class Practice {
         case 'freeCapture': return move.captured ? 'unsafe' : 'needCapture'
         case 'capture': return 'needCapture'
         case 'check': return 'needCheck'
-        case 'mate': return 'needMate'
+        case 'mate': return check ? 'needMate' : 'checkFirst'
         case 'escape': return 'inCheck'
       }
     }
