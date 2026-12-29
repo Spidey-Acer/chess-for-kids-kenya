@@ -106,8 +106,17 @@ test('English and Kiswahili have every cue, label and saying', () => {
   }
   assert.equal(Object.keys(sayings).length, 9)
   for (const key of Object.keys(sayings)) {
-    assert.equal(en[key], sw[key])
+    assert.equal(sw[key], sayings[key])
+    assert.notEqual(en[key], sw[key])
   }
+})
+
+test('retry and reset wording in both languages', () => {
+  assert.equal(en.checkFirst, 'Give check first.')
+  assert.equal(sw.checkFirst, 'Mpe mfalme check kwanza.')
+  assert.equal(en.stalemate, "It's a draw by stalemate! Try again and put the king in check.")
+  assert.equal(sw.stalemate, 'Sare (stalemate)! Jaribu tena. Mweke mfalme kwenye check.')
+  assert.equal(sw.resetQuestion, 'Unataka kufuta rekodi ya mazoezi uliyomaliza, chaguo la lugha na mchezo unaoendelea?')
 })
 
 test('every text and button color pairing meets 4.5:1 contrast', () => {

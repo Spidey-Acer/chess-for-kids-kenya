@@ -1,10 +1,10 @@
 import { Chess, type Color, type Move, type PieceSymbol, type Square } from 'chess.js'
 import { Board } from './board.ts'
-import { applyMove, computerMove, undoTurn, type Level } from './engine.ts'
+import { applyMove, canUndoTurn, think, undoTurn, type Level } from './engine.ts'
 import { pieceArt, pieceName } from './pieces.ts'
-import { lessons } from './positions.ts'
+import { lessons, moveKey } from './positions.ts'
 import { puzzles } from './puzzles.ts'
-import { en, sayings, sw, type Saying, type TextKey } from './strings.ts'
+import { en, sayings, sw, swStalemateWithHint, type Saying, type TextKey } from './strings.ts'
 import { Practice, Progress, tasks, type Mode } from './trainer.ts'
 
 function element<T extends HTMLElement>(id: string): T {
@@ -42,6 +42,7 @@ let hint: string | undefined
 let message: TextKey[] = [practice.position.prompt]
 let proverb: Saying | undefined
 let thinking = false
+let analysis: AbortController | undefined
 let timer: number | undefined
 let offered = false
 let turnBegan = performance.now()
@@ -158,16 +159,19 @@ function render(): void {
     guide: learning && !practice.done ? practice.from : undefined,
     targets: learning && !practice.done ? practice.stars : [],
   })
-  const status = message.map(translate).join(' ')
+  const status = progress.language === 'sw' && message[0] === 'stalemate' && message[1] === 'tryHint'
+    ? swStalemateWithHint + ' ' + sw.tryHint
+    : message.map(translate).join(' ')
   const messageElement = element('message')
   if (messageElement.textContent !== status) messageElement.textContent = status
   const saying = element('saying')
   const meaning = element('meaning')
-  saying.hidden = meaning.hidden = !proverb
+  saying.hidden = !proverb
+  meaning.hidden = !proverb || progress.language === 'sw'
   if (proverb) {
     if (saying.textContent !== sayings[proverb]) saying.textContent = sayings[proverb]
     meaning.lang = 'en'
-    if (meaning.textContent !== translate(proverb)) meaning.textContent = translate(proverb)
+    if (meaning.textContent !== en[proverb]) meaning.textContent = en[proverb]
   }
   hintButton.classList.toggle('offered', offered && !practice.done)
   hintButton.setAttribute('aria-disabled', String(practice.done))
@@ -175,7 +179,7 @@ function render(): void {
   nextButton.classList.toggle('primary', solved)
   nextButton.disabled = mode !== 'play' && lastPractice(mode) && !solved
   gameHint.setAttribute('aria-disabled', String(!ready || learning))
-  undoButton.setAttribute('aria-disabled', String(game.history({ verbose: true }).every(move => move.color !== side)))
+  undoButton.setAttribute('aria-disabled', String(!canUndoTurn(game, side)))
 }
 
 function printLesson(): void {
@@ -229,6 +233,7 @@ function moveBetween(from: Square, to: Square): void {
   if (!canMove()) return
   const active = mode === 'play' ? game : practice.game
   if (active.get(from)?.color !== active.turn()) return
+  if (mode === 'play') stopComputer()
   selected = from
   const moves = active.moves({ square: from, verbose: true }).filter(move => move.to === to)
   if (!moves.length) {
@@ -244,6 +249,11 @@ function moveBetween(from: Square, to: Square): void {
       button.value = type
       button.innerHTML = pieceArt(move.color, type)
       button.setAttribute('aria-label', translate(pieceName[type]))
+      if (hint === moveKey(move)) {
+        button.classList.add('offered')
+        button.setAttribute('aria-description', translate('hint'))
+        button.append(translate(pieceName[type]))
+      }
       return button
     }))
     promotion.returnValue = ''
@@ -333,6 +343,8 @@ function gameStatus(saying?: Saying): boolean {
 }
 
 function stopComputer(): void {
+  analysis?.abort()
+  analysis = undefined
   if (timer !== undefined) window.clearTimeout(timer)
   timer = undefined
   thinking = false
@@ -341,9 +353,12 @@ function stopComputer(): void {
 function scheduleComputer(): void {
   thinking = true
   tell(game.isCheck() ? 'checkAlert' : 'thinking')
-  timer = window.setTimeout(() => {
+  timer = window.setTimeout(async () => {
     timer = undefined
-    const reply = computerMove(game, level)
+    const request = analysis = new AbortController()
+    const reply = await think(game, level, request.signal)
+    if (request.signal.aborted) return
+    analysis = undefined
     thinking = false
     if (reply) applyMove(game, reply)
     gameStatus(mayHurry && reply?.captured ? 'hurry' : undefined)
@@ -405,11 +420,15 @@ hintButton.addEventListener('click', () => {
   tell(practice.position.hint, 'ask')
   render()
 })
-gameHint.addEventListener('click', () => {
+gameHint.addEventListener('click', async () => {
   if (mode !== 'play' || !canMove()) return
-  const move = computerMove(game, 'middle')
+  stopComputer()
+  const request = analysis = new AbortController()
+  const move = await think(game, 'middle', request.signal)
+  if (request.signal.aborted) return
+  analysis = undefined
   if (!move) return
-  hint = move.from + move.to
+  hint = moveKey(move)
   tell(game.isCheck() ? 'checkAlert' : 'yourTurn', 'ask')
   render()
 })
@@ -432,6 +451,11 @@ undoButton.addEventListener('click', () => {
 })
 element('clear').addEventListener('click', () => {
   if (!window.confirm(translate('resetQuestion'))) return
+  stopComputer()
+  game.reset()
+  side = 'w'
+  level = 'easy'
+  mayHurry = false
   progress.clear()
   indices.puzzles = 0
   openPractice('learn', 0)
